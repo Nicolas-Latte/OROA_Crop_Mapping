@@ -53,3 +53,11 @@ train. The validation fold also selects the best model, so its scores are not an
 ## Data
 
 No data are included: neither the satellite rasters nor the digitised crop field polygons.
+
+## Licence
+
+MIT licence (see [LICENSE](LICENSE)).
+
+## Citation
+
+[to be added after publication]
