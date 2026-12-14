@@ -1,0 +1,70 @@
+# All parameters of the experiment. Replace the "path/to/..." entries.
+
+paths:
+  embeddings_dir: "path/to/Embeddings_Masks"     # one folder per year: <year>/*.tif (+ <year>/champs_<year>.gpkg = crop fields)
+  s2_dir:         "path/to/Sentinel2"            # one monthly time-series GeoTIFF per spectral band
+  work_dir:       "path/to/work"                 # masks, cell grid and results
+  masks_dir:      "${paths.work_dir}/Year_Masks"
+  study_area:     "${paths.work_dir}/big_dissolve.gpkg"   # union of crop + buffer polygons of all years
+  cell_grid:      "${paths.work_dir}/cell_grid.gpkg"      # cells and their fold; reused if it exists
+
+run_name: "my_run"      # results go to work_dir/run_name/
+seed:     42
+
+data:
+  source:     "embeddings"   # "embeddings" (AlphaEarth, yearly) | "s2" (Sentinel-2, monthly)
+  label_year: 2024           # year of the crop polygons used as labels
+  n_years:    8              # input = n_years years ending at the label (or predicted) year
+  crs:        32634
+  patch_size: 48             # pixels (480 m at 10 m/px)
+  buffer_m:   1000           # non-crop class = ring of this width around the crop fields
+  n_bands:
+    embeddings: 64           # per year
+    s2:         10           # per month
+
+s2:
+  file_glob:   "*_{band}_TSI.tif"
+  bands:       [BLUE, GREEN, RED, REDEDGE1, REDEDGE2, REDEDGE3, NIR, BROADNIR, SWIR1, SWIR2]
+  nodata:      -9999
+  first_month: 1             # first month used in every year
+  last_month:  12            # last month used in the previous years
+  final_month: 11            # last month used in the label / predicted year   → 7×12 + 11 = 95 time steps
+  # standardisation of each band (same order as `bands`), used for training AND prediction.
+  # Exact GDAL statistics of the training window (2017-2024, months above);
+  # recompute them if the rasters or the months change.
+  mean: [1550.0831, 2331.5485, 3273.9862, 3564.2460, 3902.4674, 4157.6496, 4446.2010, 4295.6702, 5453.4563, 4354.6120]
+  std:  [ 279.0516,  419.4653,  661.9962,  619.3194,  587.3998,  611.0356,  611.8786,  613.4439,  842.3114,  929.5380]
+
+split:
+  n_folds:  10
+  val_fold: 0                # this fold validates, the others train
+
+model:
+  hidden_dim: 128
+  n_layers:   2
+
+training:
+  # effective batch = batch_size × accumulate (32 patches for both inputs)
+  # patches per epoch = batch_size × limit_train_batches (3200 for both inputs)
+  embeddings: {batch_size: 32, accumulate: 1,  limit_train_batches: 100,  noise_std: 0.02}
+  s2:         {batch_size: 1,  accumulate: 32, limit_train_batches: 3200, noise_std: 0.1}   # s2 is limited by GPU memory
+  num_workers:         0
+  learning_rate:       1.0e-4
+  max_epochs:          500
+  check_val_every:     1
+  early_stop_patience: 50            # validations without improvement
+  lr_reduce_factor:    0.5
+  lr_reduce_patience:  25
+  lr_min:              1.0e-6
+  monitor:             "val_F1_cls1" # best checkpoint, early stopping and LR reduction (crop class)
+  class_weights:       [0.5, 0.5]
+  focal_gamma:         2
+  flip_prob:           0.5
+  noise_prob:          0.3           # probability per patch of adding Gaussian noise
+  drop_step_prob:      0.1           # probability of hiding a time step (a year or a month)
+
+predict:
+  year:       2025
+  tile_size:  48
+  batch_size: {embeddings: 4, s2: 1}   # tiles per batch (limited by GPU memory)
+  zone:       "${paths.study_area}"    # polygon to map (covers all validation cells); any .gpkg, or null = full raster extent (slow)

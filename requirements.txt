@@ -1,0 +1,12 @@
+torch
+lightning
+torchgeo==0.8.1
+torchmetrics
+kornia
+rasterio
+geopandas
+shapely
+pyproj
+numpy
+omegaconf
+tqdm

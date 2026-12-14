@@ -1,0 +1,8 @@
+__pycache__/
+*.tif
+*.aux.xml
+*.gpkg
+*.ckpt
+*.pt
+*.db
+logs/
